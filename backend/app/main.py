@@ -1,0 +1,26 @@
+"""FastAPI entrypoint for BriefReady."""
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
+
+app = FastAPI(
+    title="BriefReady API",
+    version="0.1.0",
+    description="Convert vague client project requests into verified project briefs.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.get_allowed_origins_list(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health")
+def health_check() -> dict[str, str]:
+    """Return service health status for local and deployment checks."""
+    return {"status": "ok", "service": "briefready-backend"}
