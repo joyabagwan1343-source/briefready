@@ -1,4 +1,4 @@
-"""Custom exceptions for BriefReady input and validation errors."""
+"""Custom exceptions for BriefReady input, AI, and validation errors."""
 
 
 class BriefReadyError(Exception):
@@ -15,3 +15,15 @@ class ClientRequestTooLongError(BriefReadyError):
 
 class InvalidExtractionError(BriefReadyError):
     """Raised when structured extraction data fails validation."""
+
+
+class MissingApiKeyError(BriefReadyError):
+    """Raised when GEMINI_API_KEY is missing or empty."""
+
+
+class GeminiUpstreamError(BriefReadyError):
+    """Raised when the Gemini API call fails or times out."""
+
+
+class MalformedModelResponseError(BriefReadyError):
+    """Raised when Gemini returns empty, non-JSON, or schema-invalid output."""

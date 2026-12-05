@@ -16,41 +16,108 @@ ReadinessStatus = Literal[
 ]
 
 
+class AnalyzeRequest(BaseModel):
+    """Incoming API request payload for POST /api/analyze."""
+
+    client_message: str = Field(
+        ...,
+        description="Original raw project message pasted by the user.",
+    )
+    project_type: ProjectType = Field(
+        ...,
+        description="Checklist type to evaluate: 'website' or 'non_website'.",
+    )
+
+
 class RawDecisionExtraction(BaseModel):
     """Unverified decision item proposed by an upstream extractor (e.g., Gemini)."""
 
-    decision: str = Field(..., min_length=1)
-    status: DecisionStatus
-    summary: str | None = None
-    exact_quote: str | None = None
-    reason: str | None = None
-    is_contradictory: bool = False
+    decision: str = Field(
+        ...,
+        min_length=1,
+        description="Exact checklist decision name (e.g., 'Budget', 'Deadline').",
+    )
+    status: DecisionStatus = Field(
+        ...,
+        description="One of 'Confirmed', 'Unclear', or 'Missing'.",
+    )
+    summary: str | None = Field(
+        default=None,
+        description="Short factual summary if Confirmed or Unclear; never invent details.",
+    )
+    exact_quote: str | None = Field(
+        default=None,
+        description="Exact verbatim substring copied from the client message.",
+    )
+    reason: str | None = Field(
+        default=None,
+        description="Why this decision is Unclear, Missing, or contradictory.",
+    )
+    is_contradictory: bool = Field(
+        default=False,
+        description="True if the client message contains conflicting statements for this decision.",
+    )
 
 
 class RawDeliverableExtraction(BaseModel):
     """Unverified deliverable item proposed by an upstream extractor."""
 
-    title: str = Field(..., min_length=1)
-    status: DeliverableStatus = "Tentative"
-    exact_quote: str | None = None
+    title: str = Field(
+        ...,
+        min_length=1,
+        description="Short name of a requested deliverable.",
+    )
+    status: DeliverableStatus = Field(
+        default="Tentative",
+        description="'Confirmed' only when backed by an exact quote; otherwise 'Tentative'.",
+    )
+    exact_quote: str | None = Field(
+        default=None,
+        description="Exact verbatim substring from the client message supporting this deliverable.",
+    )
 
 
 class RawQuestionExtraction(BaseModel):
     """Unverified follow-up question proposed by an upstream extractor."""
 
-    question: str = Field(..., min_length=1)
-    priority: QuestionPriority = "medium"
-    related_decision: str | None = None
-    reason: str | None = None
+    question: str = Field(
+        ...,
+        min_length=1,
+        description="Clear, polite clarification question to ask the client.",
+    )
+    priority: QuestionPriority = Field(
+        default="medium",
+        description="Priority level: 'high', 'medium', or 'low'.",
+    )
+    related_decision: str | None = Field(
+        default=None,
+        description="Checklist decision this question helps clarify, if any.",
+    )
+    reason: str | None = Field(
+        default=None,
+        description="Brief explanation of why this question matters.",
+    )
 
 
 class RawAnalysisExtraction(BaseModel):
     """Raw structured payload produced before Python verification runs."""
 
-    project_type: ProjectType
-    decisions: list[RawDecisionExtraction] = Field(default_factory=list)
-    deliverables: list[RawDeliverableExtraction] = Field(default_factory=list)
-    questions: list[RawQuestionExtraction] = Field(default_factory=list)
+    project_type: ProjectType = Field(
+        ...,
+        description="Must match the requested project_type ('website' or 'non_website').",
+    )
+    decisions: list[RawDecisionExtraction] = Field(
+        default_factory=list,
+        description="Evaluated entries for every decision in the active checklist.",
+    )
+    deliverables: list[RawDeliverableExtraction] = Field(
+        default_factory=list,
+        description="Deliverables explicitly requested or implied in the client message.",
+    )
+    questions: list[RawQuestionExtraction] = Field(
+        default_factory=list,
+        description="Suggested clarification questions for unclear or missing details.",
+    )
 
 
 class ValidatedDecision(BaseModel):

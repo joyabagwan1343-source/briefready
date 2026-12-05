@@ -74,12 +74,32 @@ The backend validation engine (`backend/app/`) enforces **NO QUOTE, NO CLAIM** i
   - `backend/app/brief_builder.py` — deterministic question generator and brief assembler
   - `backend/app/validator.py` — contradiction detection, quote verification, and readiness evaluator
 
-Run all backend tests (Milestone 1 + Milestone 2):
+Run all backend tests (Milestones 1, 2 & 3 — uses mocked Gemini responses, no real API key required):
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 ```
+
+## Milestone 3: Gemini AI Integration (`POST /api/analyze`)
+
+The backend integrates the official `google-genai` Python SDK behind the Python validation engine:
+
+- **Endpoint**: `POST /api/analyze` accepts `{ "client_message": "...", "project_type": "website" | "non_website" }`.
+- **Flow**:
+  1. Validates request size, rate limit, and non-empty input.
+  2. Sends the raw client text inside isolated `<client_request>` tags to Gemini (`gemini-3.8-flash` by default) requesting structured JSON matching `RawAnalysisExtraction`.
+  3. Runs Gemini's response through `backend/app/validator.py` (**NO QUOTE, NO CLAIM**) so fabricated/modified quotes are rejected, contradictions are marked `Unclear`, readiness is calculated deterministically, and the initial brief is assembled in Python.
+- **Backend environment variables** (store in `backend/.env`, never commit to Git):
+  - `GEMINI_API_KEY` — required for live `/api/analyze` calls (loaded server-side only; never exposed to the frontend).
+  - `GEMINI_MODEL` — optional model override (defaults to `gemini-3.8-flash`).
+  - `GEMINI_TIMEOUT_SECONDS` — optional Gemini request timeout in seconds (defaults to `30`).
+  - `ALLOWED_ORIGINS` — comma-separated list of allowed frontend CORS origins (defaults to `http://localhost:5173,http://127.0.0.1:5173`).
+- **New modules**:
+  - `backend/app/prompts.py` — system instructions and checklist-aware extraction prompt builder
+  - `backend/app/gemini_client.py` — `GeminiAnalyzer` wrapper with structured JSON parsing and safe error handling
+  - `backend/app/rate_limit.py` — lightweight sliding-window IP rate limiter (`15` requests/minute by default)
+  - `backend/tests/test_analyze_api.py` — mocked API tests covering success, fabricated quotes, invalid JSON, missing API key, API errors/timeouts, empty/oversized inputs, rate limiting, and log privacy
 
 ## GitHub & Secret-Safety Workflow
 
