@@ -1,37 +1,49 @@
 import { useCallback, useEffect, useState } from "react";
-
-interface HealthResponse {
-  status: string;
-  service: string;
-}
-
-type ConnectionState = "checking" | "connected" | "error";
-
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:8000";
+import {
+  ApiClientError,
+  analyzeClientRequest,
+  fetchHealth,
+} from "./api/client";
+import { BriefEditor } from "./components/BriefEditor";
+import { DeliverablesChecklist } from "./components/DeliverablesChecklist";
+import { EvidenceHighlighter } from "./components/EvidenceHighlighter";
+import { HeroSection } from "./components/HeroSection";
+import { Navbar } from "./components/Navbar";
+import { QuestionsPanel } from "./components/QuestionsPanel";
+import { ReadinessBanner } from "./components/ReadinessBanner";
+import { RequestWorkspaceForm } from "./components/RequestWorkspaceForm";
+import { RequirementsBreakdown } from "./components/RequirementsBreakdown";
+import type {
+  BriefAnalysisResult,
+  HealthResponse,
+  ProjectType,
+} from "./types/brief";
 
 export default function App() {
-  const [state, setState] = useState<ConnectionState>("checking");
+  const [healthStatus, setHealthStatus] = useState<
+    "checking" | "connected" | "error"
+  >("checking");
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string>("");
+
+  const [clientMessage, setClientMessage] = useState<string>("");
+  const [projectType, setProjectType] = useState<ProjectType>("website");
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [analysisResult, setAnalysisResult] =
+    useState<BriefAnalysisResult | null>(null);
+  const [analyzedSourceMessage, setAnalyzedSourceMessage] =
+    useState<string>("");
 
   const checkHealth = useCallback(async () => {
-    setState("checking");
-    setErrorMessage("");
+    setHealthStatus("checking");
     try {
-      const response = await fetch(`${API_BASE_URL}/api/health`);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} ${response.statusText}`);
-      }
-      const data = (await response.json()) as HealthResponse;
+      const data = await fetchHealth();
       setHealth(data);
-      setState("connected");
-    } catch (err) {
+      setHealthStatus("connected");
+    } catch {
       setHealth(null);
-      setState("error");
-      setErrorMessage(
-        err instanceof Error ? err.message : "Unable to reach backend."
-      );
+      setHealthStatus("error");
     }
   }, []);
 
@@ -39,46 +51,141 @@ export default function App() {
     void checkHealth();
   }, [checkHealth]);
 
+  const handleAnalyze = async () => {
+    if (!clientMessage.trim()) {
+      setErrorMessage(
+        "Please paste a client request message before analyzing."
+      );
+      return;
+    }
+
+    setIsLoading(true);
+    setErrorMessage(null);
+    const snapshotMessage = clientMessage;
+
+    try {
+      const result = await analyzeClientRequest({
+        client_message: snapshotMessage,
+        project_type: projectType,
+      });
+      setAnalysisResult(result);
+      setAnalyzedSourceMessage(snapshotMessage);
+    } catch (error) {
+      if (error instanceof ApiClientError) {
+        setErrorMessage(error.message);
+      } else {
+        setErrorMessage(
+          "An unexpected error occurred while analyzing the request."
+        );
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleReset = () => {
+    setClientMessage("");
+    setErrorMessage(null);
+    setAnalysisResult(null);
+    setAnalyzedSourceMessage("");
+  };
+
   return (
-    <main className="container">
-      <header className="header">
-        <h1>BriefReady</h1>
-        <p className="subtitle">
-          Convert vague client requests into verified, quote-backed project briefs.
-        </p>
-      </header>
+    <div className="app-shell">
+      <Navbar
+        healthStatus={healthStatus}
+        health={health}
+        onRecheckHealth={() => void checkHealth()}
+      />
 
-      <section className="card" aria-live="polite">
-        <h2>Milestone 1: System Health Check</h2>
-        <p className="endpoint">
-          Backend target: <code>{API_BASE_URL}/api/health</code>
-        </p>
+      <main>
+        <HeroSection />
 
-        {state === "checking" && (
-          <p className="status checking">Checking backend connection...</p>
-        )}
+        <section
+          className="workspace-section"
+          id="workspace"
+          aria-label="BriefReady Workspace"
+        >
+          <div className="container workspace-stack">
+            <RequestWorkspaceForm
+              clientMessage={clientMessage}
+              projectType={projectType}
+              isLoading={isLoading}
+              errorMessage={errorMessage}
+              hasResults={analysisResult !== null}
+              onMessageChange={(val) => {
+                setClientMessage(val);
+                if (errorMessage) {
+                  setErrorMessage(null);
+                }
+              }}
+              onProjectTypeChange={setProjectType}
+              onAnalyze={() => void handleAnalyze()}
+              onReset={handleReset}
+            />
 
-        {state === "connected" && health && (
-          <div className="status connected">
-            <strong>Backend connected</strong>
-            <p>
-              Status: <code>{health.status}</code> | Service:{" "}
-              <code>{health.service}</code>
-            </p>
+            {isLoading && (
+              <section
+                className="card loading-panel"
+                aria-live="polite"
+                aria-busy="true"
+              >
+                <div className="loading-spinner-lg" aria-hidden="true" />
+                <div>
+                  <h3>Extracting claims &amp; verifying exact quotes...</h3>
+                  <p>
+                    Gemini extracts structured items while Python enforces NO
+                    QUOTE, NO CLAIM before building your brief.
+                  </p>
+                </div>
+              </section>
+            )}
+
+            {!isLoading && analysisResult && (
+              <div className="results-stack" aria-live="polite">
+                <ReadinessBanner
+                  readiness={analysisResult.readiness}
+                  decisions={analysisResult.decisions}
+                  audit={analysisResult.audit}
+                />
+
+                <EvidenceHighlighter
+                  originalMessage={analyzedSourceMessage}
+                  decisions={analysisResult.decisions}
+                />
+
+                <RequirementsBreakdown
+                  confirmed={analysisResult.confirmed}
+                  unclear={analysisResult.unclear}
+                  missing={analysisResult.missing}
+                  priceBlockers={analysisResult.readiness.price_blockers}
+                />
+
+                <div className="two-col-grid">
+                  <DeliverablesChecklist
+                    deliverables={analysisResult.deliverables}
+                  />
+                  <QuestionsPanel questions={analysisResult.questions} />
+                </div>
+
+                <BriefEditor verifiedBrief={analysisResult.project_brief} />
+              </div>
+            )}
           </div>
-        )}
+        </section>
+      </main>
 
-        {state === "error" && (
-          <div className="status error">
-            <strong>Backend unreachable</strong>
-            <p>{errorMessage}</p>
-          </div>
-        )}
-
-        <button type="button" onClick={() => void checkHealth()} className="btn">
-          Re-check Connection
-        </button>
-      </section>
-    </main>
+      <footer className="footer">
+        <div className="container footer-inner">
+          <span>
+            <strong>BriefReady</strong> &mdash; Deterministic{" "}
+            <code>NO QUOTE, NO CLAIM</code> verification.
+          </span>
+          <span>
+            Requests are processed in memory and never stored in a database.
+          </span>
+        </div>
+      </footer>
+    </div>
   );
 }
