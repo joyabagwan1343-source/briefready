@@ -259,3 +259,139 @@ def test_alternative_ai_provider_runs_when_gemini_region_blocked_and_enforces_no
     assert {d["decision"] for d in body["confirmed"]} == {"What is being made", "Budget"}
     assert body["audit"]["unverified_claims_rejected"] == 1
     assert "August 1" not in body["project_brief"]
+
+
+def test_fallback_photography_request_budget_unclear_features_and_named_pages() -> None:
+    """Regression test for unfinalized budget, co-located features, and 5 named pages."""
+    app.dependency_overrides[get_gemini_analyzer] = lambda: GeminiAnalyzer(
+        api_key="dummy-key",
+        model="gemini-3.6-flash",
+        client=_ErrorGenAIClient(_region_blocked_error()),
+    )
+    app.dependency_overrides[get_alternative_analyzer] = lambda: AlternativeAIAnalyzer(
+        api_key=""
+    )
+
+    message = (
+        "Hi, I need a modern 5-page website for my photography business. "
+        "The pages should include Home, About, Services, Gallery and Contact. "
+        "I need a contact form and photo gallery. I will provide all images and content. "
+        "We want to launch by January 20. My budget is not finalized yet. "
+        "Please make it simple and professional."
+    )
+
+    with TestClient(app) as http_client:
+        response = http_client.post(
+            "/api/analyze",
+            json={
+                "client_message": message,
+                "project_type": "website",
+                "allow_fallback": True,
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    by_name = {d["decision"]: d for d in body["decisions"]}
+
+    # 1. Budget must be Unclear (not Missing or Confirmed)
+    assert by_name["Budget"]["status"] == "Unclear"
+    assert by_name["Budget"]["exact_quote"] == "My budget is not finalized yet"
+    assert message[by_name["Budget"]["quote_start"] : by_name["Budget"]["quote_end"]] == "My budget is not finalized yet"
+
+    # 2. Features must capture both contact form and photo gallery with exact quote
+    assert by_name["Features"]["status"] == "Confirmed"
+    assert by_name["Features"]["exact_quote"] == "contact form and photo gallery"
+    assert "contact form" in by_name["Features"]["summary"].lower()
+    assert "photo gallery" in by_name["Features"]["summary"].lower()
+    deliverable_titles = {d["title"].lower(): d for d in body["deliverables"]}
+    assert deliverable_titles["contact form"]["status"] == "Confirmed"
+    assert deliverable_titles["photo gallery"]["status"] == "Confirmed"
+
+    # 3. Pages must capture all 5 explicitly named pages with exact quote
+    assert by_name["Pages"]["status"] == "Confirmed"
+    assert (
+        by_name["Pages"]["exact_quote"]
+        == "The pages should include Home, About, Services, Gallery and Contact"
+    )
+    for page_name in ("Home", "About", "Services", "Gallery", "Contact"):
+        assert page_name in by_name["Pages"]["summary"]
+
+    # 4. Readiness counts must accurately reflect Confirmed (5), Unclear (2), Missing (3)
+    readiness = body["readiness"]
+    assert readiness["confirmed_count"] == 5
+    assert readiness["unclear_count"] == 2
+    assert readiness["missing_count"] == 3
+    assert readiness["status"] == "Not ready to price"
+    assert readiness["price_blockers"] == ["Definition of done"]
+    assert readiness["ready_to_give_price"] is False
+    assert readiness["ready_to_start"] is False
+
+
+def test_fallback_readiness_with_unclear_budget_vs_ready_to_price() -> None:
+    """When decisions 1-6 are Confirmed and Budget is Unclear, status is Ready to give a price."""
+    app.dependency_overrides[get_gemini_analyzer] = lambda: GeminiAnalyzer(
+        api_key="dummy-key",
+        model="gemini-3.6-flash",
+        client=_ErrorGenAIClient(_region_blocked_error()),
+    )
+    app.dependency_overrides[get_alternative_analyzer] = lambda: AlternativeAIAnalyzer(
+        api_key=""
+    )
+
+    message = (
+        "I need a 5-page website for my photography business. "
+        "The pages should include Home, About, Services, Gallery and Contact. "
+        "I need a contact form and photo gallery. I will provide all images and content. "
+        "We want to launch by January 20. "
+        "Definition of done is all 5 pages published live on desktop and mobile. "
+        "My budget is not finalized yet."
+    )
+
+    with TestClient(app) as http_client:
+        response = http_client.post(
+            "/api/analyze",
+            json={
+                "client_message": message,
+                "project_type": "website",
+                "allow_fallback": True,
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    readiness = body["readiness"]
+    assert readiness["status"] == "Ready to give a price"
+    assert readiness["ready_to_give_price"] is True
+    assert readiness["ready_to_start"] is False
+    assert readiness["confirmed_count"] == 6
+    assert readiness["unclear_count"] == 1
+    assert readiness["missing_count"] == 3
+    assert "Budget" in readiness["start_blockers"]
+
+
+def test_fallback_page_count_without_named_pages_stays_unclear() -> None:
+    """Saying only '5-page website' without naming the pages keeps Pages as Unclear."""
+    app.dependency_overrides[get_gemini_analyzer] = lambda: GeminiAnalyzer(
+        api_key="dummy-key",
+        model="gemini-3.6-flash",
+        client=_ErrorGenAIClient(_region_blocked_error()),
+    )
+    app.dependency_overrides[get_alternative_analyzer] = lambda: AlternativeAIAnalyzer(
+        api_key=""
+    )
+
+    with TestClient(app) as http_client:
+        response = http_client.post(
+            "/api/analyze",
+            json={
+                "client_message": "I need a 5-page website for my bakery.",
+                "project_type": "website",
+                "allow_fallback": True,
+            },
+        )
+
+    assert response.status_code == 200
+    by_name = {d["decision"]: d for d in response.json()["decisions"]}
+    assert by_name["Pages"]["status"] == "Unclear"
+    assert by_name["Pages"]["exact_quote"] == "5-page"
