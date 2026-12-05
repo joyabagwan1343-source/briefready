@@ -13,9 +13,15 @@ export interface HealthResponse {
   service: string;
 }
 
+export type AnalysisProvider =
+  | "gemini"
+  | "alternative_ai"
+  | "rule_based_fallback";
+
 export interface AnalyzeRequest {
   client_message: string;
   project_type: ProjectType;
+  allow_fallback?: boolean;
 }
 
 export interface ValidatedDecision {
@@ -83,4 +89,6 @@ export interface BriefAnalysisResult {
   questions: ClientQuestion[];
   project_brief: string;
   audit: VerificationAudit;
+  analysis_provider?: AnalysisProvider;
+  provider_notice?: string | null;
 }

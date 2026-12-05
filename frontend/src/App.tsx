@@ -29,6 +29,7 @@ export default function App() {
   const [projectType, setProjectType] = useState<ProjectType>("website");
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fallbackAvailable, setFallbackAvailable] = useState<boolean>(false);
 
   const [analysisResult, setAnalysisResult] =
     useState<BriefAnalysisResult | null>(null);
@@ -51,32 +52,37 @@ export default function App() {
     void checkHealth();
   }, [checkHealth]);
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (allowFallback = false) => {
     if (!clientMessage.trim()) {
       setErrorMessage(
         "Please paste a client request message before analyzing."
       );
+      setFallbackAvailable(false);
       return;
     }
 
     setIsLoading(true);
     setErrorMessage(null);
+    setFallbackAvailable(false);
     const snapshotMessage = clientMessage;
 
     try {
       const result = await analyzeClientRequest({
         client_message: snapshotMessage,
         project_type: projectType,
+        allow_fallback: allowFallback,
       });
       setAnalysisResult(result);
       setAnalyzedSourceMessage(snapshotMessage);
     } catch (error) {
       if (error instanceof ApiClientError) {
         setErrorMessage(error.message);
+        setFallbackAvailable(error.fallbackAvailable);
       } else {
         setErrorMessage(
           "An unexpected error occurred while analyzing the request."
         );
+        setFallbackAvailable(false);
       }
     } finally {
       setIsLoading(false);
@@ -86,6 +92,7 @@ export default function App() {
   const handleReset = () => {
     setClientMessage("");
     setErrorMessage(null);
+    setFallbackAvailable(false);
     setAnalysisResult(null);
     setAnalyzedSourceMessage("");
   };
@@ -112,15 +119,18 @@ export default function App() {
               projectType={projectType}
               isLoading={isLoading}
               errorMessage={errorMessage}
+              fallbackAvailable={fallbackAvailable}
               hasResults={analysisResult !== null}
               onMessageChange={(val) => {
                 setClientMessage(val);
                 if (errorMessage) {
                   setErrorMessage(null);
+                  setFallbackAvailable(false);
                 }
               }}
               onProjectTypeChange={setProjectType}
-              onAnalyze={() => void handleAnalyze()}
+              onAnalyze={() => void handleAnalyze(false)}
+              onAnalyzeWithFallback={() => void handleAnalyze(true)}
               onReset={handleReset}
             />
 
@@ -147,6 +157,8 @@ export default function App() {
                   readiness={analysisResult.readiness}
                   decisions={analysisResult.decisions}
                   audit={analysisResult.audit}
+                  analysisProvider={analysisResult.analysis_provider}
+                  providerNotice={analysisResult.provider_notice}
                 />
 
                 <EvidenceHighlighter

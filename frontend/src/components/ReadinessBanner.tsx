@@ -1,4 +1,5 @@
 import type {
+  AnalysisProvider,
   ReadinessSummary,
   ValidatedDecision,
   VerificationAudit,
@@ -8,6 +9,8 @@ interface ReadinessBannerProps {
   readiness: ReadinessSummary;
   decisions: ValidatedDecision[];
   audit: VerificationAudit;
+  analysisProvider?: AnalysisProvider;
+  providerNotice?: string | null;
 }
 
 function getStatusTone(status: ReadinessSummary["status"]): string {
@@ -25,6 +28,8 @@ export function ReadinessBanner({
   readiness,
   decisions,
   audit,
+  analysisProvider,
+  providerNotice,
 }: ReadinessBannerProps) {
   const progressPct =
     readiness.total_decisions > 0
@@ -37,6 +42,23 @@ export function ReadinessBanner({
 
   return (
     <section className="card readiness-card" aria-labelledby="readiness-heading">
+      {providerNotice && (
+        <div
+          className={`provider-banner ${
+            analysisProvider === "rule_based_fallback"
+              ? "provider-fallback"
+              : "provider-alt"
+          }`}
+          role="status"
+        >
+          <strong>
+            {analysisProvider === "rule_based_fallback"
+              ? "Quote-Verified Rule-Based Mode (AI Unavailable):"
+              : "Alternative AI Provider Active:"}
+          </strong>{" "}
+          {providerNotice}
+        </div>
+      )}
       <div className="readiness-top">
         <div>
           <span className="eyebrow">

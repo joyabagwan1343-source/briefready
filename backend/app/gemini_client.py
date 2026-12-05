@@ -11,6 +11,7 @@ from google.genai import types
 from pydantic import ValidationError
 
 from app.exceptions import (
+    GeminiRegionUnsupportedError,
     GeminiUpstreamError,
     MalformedModelResponseError,
     MissingApiKeyError,
@@ -148,6 +149,18 @@ def _sanitize_error_detail(message: str | None) -> str:
     return " ".join(redacted.split())[:240]
 
 
+def _is_region_unsupported_error(
+    code: Any, status_text: str, detail: str
+) -> bool:
+    """Return True when Gemini blocks the hosting region (400 FAILED_PRECONDITION)."""
+    lowered = detail.lower()
+    return code == 400 and (
+        "location" in lowered
+        or "region" in lowered
+        or status_text == "FAILED_PRECONDITION"
+    )
+
+
 def _classify_api_error_message(code: Any, status_text: str, detail: str) -> str:
     """Return a safe user-facing error message without leaking keys or internals."""
     lowered = detail.lower()
@@ -157,8 +170,13 @@ def _classify_api_error_message(code: Any, status_text: str, detail: str) -> str
                 "Server Gemini API key was rejected by Google. "
                 "Verify GEMINI_API_KEY in the backend environment."
             )
-        if "location" in lowered or "region" in lowered:
-            return "Gemini API is not available from the backend hosting region."
+        if _is_region_unsupported_error(code, status_text, detail):
+            return (
+                "Gemini API is not available from this backend server's hosting region "
+                "(HTTP 400 FAILED_PRECONDITION). Move the backend to a supported US region "
+                "(such as Render Oregon/Ohio), configure an alternative AI provider, or use "
+                "the quote-verified rule-based analyzer."
+            )
         return "AI analysis service rejected the request format (HTTP 400). Please try again."
     if code == 429 or status_text == "RESOURCE_EXHAUSTED":
         return "AI service quota or rate limit was reached. Please wait a moment and try again."
@@ -231,9 +249,10 @@ class GeminiAnalyzer:
                 project_type,
                 safe_detail or "no detail",
             )
-            raise GeminiUpstreamError(
-                _classify_api_error_message(code, status_text, safe_detail)
-            ) from exc
+            message = _classify_api_error_message(code, status_text, safe_detail)
+            if _is_region_unsupported_error(code, status_text, safe_detail):
+                raise GeminiRegionUnsupportedError(message) from exc
+            raise GeminiUpstreamError(message) from exc
         except TimeoutError as exc:
             logger.warning("Gemini request timed out after %ss", self.timeout_seconds)
             raise GeminiUpstreamError(

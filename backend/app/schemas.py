@@ -27,6 +27,10 @@ class AnalyzeRequest(BaseModel):
         ...,
         description="Checklist type to evaluate: 'website' or 'non_website'.",
     )
+    allow_fallback: bool = Field(
+        default=False,
+        description="When True, run deterministic quote-only extraction if AI is unavailable.",
+    )
 
 
 class RawDecisionExtraction(BaseModel):
@@ -186,6 +190,9 @@ class VerificationAudit(BaseModel):
     rejected_details: list[RejectedClaimRecord] = Field(default_factory=list)
 
 
+AnalysisProvider = Literal["gemini", "alternative_ai", "rule_based_fallback"]
+
+
 class BriefAnalysisResult(BaseModel):
     """Complete verified output returned by the BriefReady validation engine."""
 
@@ -199,3 +206,5 @@ class BriefAnalysisResult(BaseModel):
     questions: list[ClientQuestion]
     project_brief: str
     audit: VerificationAudit
+    analysis_provider: AnalysisProvider = "gemini"
+    provider_notice: str | None = None

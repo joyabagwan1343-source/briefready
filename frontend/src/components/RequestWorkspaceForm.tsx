@@ -8,10 +8,12 @@ interface RequestWorkspaceFormProps {
   projectType: ProjectType;
   isLoading: boolean;
   errorMessage: string | null;
+  fallbackAvailable: boolean;
   hasResults: boolean;
   onMessageChange: (value: string) => void;
   onProjectTypeChange: (value: ProjectType) => void;
   onAnalyze: () => void;
+  onAnalyzeWithFallback: () => void;
   onReset: () => void;
 }
 
@@ -20,10 +22,12 @@ export function RequestWorkspaceForm({
   projectType,
   isLoading,
   errorMessage,
+  fallbackAvailable,
   hasResults,
   onMessageChange,
   onProjectTypeChange,
   onAnalyze,
+  onAnalyzeWithFallback,
   onReset,
 }: RequestWorkspaceFormProps) {
   const charCount = clientMessage.length;
@@ -136,18 +140,30 @@ export function RequestWorkspaceForm({
 
         {errorMessage && (
           <div className="alert-error" role="alert">
-            <div>
-              <strong>Analysis could not be completed</strong>
+            <div className="alert-error-body">
+              <strong>AI analysis is currently unavailable</strong>
               <p>{errorMessage}</p>
             </div>
-            <button
-              type="button"
-              className="btn-ghost btn-sm"
-              onClick={onAnalyze}
-              disabled={isLoading}
-            >
-              Retry
-            </button>
+            <div className="alert-error-actions">
+              {fallbackAvailable && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={onAnalyzeWithFallback}
+                  disabled={isLoading}
+                >
+                  Analyze Without AI (Quote-Verified Fallback)
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={onAnalyze}
+                disabled={isLoading}
+              >
+                Retry AI
+              </button>
+            </div>
           </div>
         )}
 

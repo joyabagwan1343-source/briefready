@@ -88,18 +88,44 @@ The backend integrates the official `google-genai` Python SDK behind the Python 
 - **Endpoint**: `POST /api/analyze` accepts `{ "client_message": "...", "project_type": "website" | "non_website" }`.
 - **Flow**:
   1. Validates request size, rate limit, and non-empty input.
-  2. Sends the raw client text inside isolated `<client_request>` tags to Gemini (`gemini-3.8-flash` by default) requesting structured JSON matching `RawAnalysisExtraction`.
-  3. Runs Gemini's response through `backend/app/validator.py` (**NO QUOTE, NO CLAIM**) so fabricated/modified quotes are rejected, contradictions are marked `Unclear`, readiness is calculated deterministically, and the initial brief is assembled in Python.
+  2. Sends the raw client text inside isolated `<client_request>` tags to Gemini (`gemini-3.6-flash` by default) requesting structured JSON matching `RawAnalysisExtraction`.
+  3. If Gemini is unavailable (e.g., `400 FAILED_PRECONDITION` in an unsupported hosting region), optionally delegates to a configured OpenAI-compatible alternative provider (`ALT_AI_API_KEY`), or returns a clear error offering BriefReady's **Quote-Verified Rule-Based Fallback** (`allow_fallback: true`) which never invents confirmed requirements.
+  4. Runs all extractions through `backend/app/validator.py` (**NO QUOTE, NO CLAIM**) so fabricated/modified quotes are rejected, contradictions are marked `Unclear`, readiness is calculated deterministically, and the initial brief is assembled in Python.
 - **Backend environment variables** (store in `backend/.env`, never commit to Git):
-  - `GEMINI_API_KEY` — required for live `/api/analyze` calls (loaded server-side only; never exposed to the frontend).
-  - `GEMINI_MODEL` — optional model override (defaults to `gemini-3.8-flash`).
+  - `GEMINI_API_KEY` — required for live Gemini `/api/analyze` calls (loaded server-side only; never exposed to the frontend).
+  - `GEMINI_MODEL` — optional model override (defaults to `gemini-3.6-flash`).
   - `GEMINI_TIMEOUT_SECONDS` — optional Gemini request timeout in seconds (defaults to `30`).
+  - `ALT_AI_API_KEY` — optional key for a compliant OpenAI-compatible backup AI provider (e.g., Groq, OpenAI, Mistral) used if Gemini is unavailable.
+  - `ALT_AI_BASE_URL` — optional base URL for the alternative provider (defaults to `https://api.groq.com/openai/v1`).
+  - `ALT_AI_MODEL` — optional model for the alternative provider (defaults to `llama-3.3-70b-versatile`).
   - `ALLOWED_ORIGINS` — comma-separated list of allowed frontend CORS origins (defaults to `http://localhost:5173,http://127.0.0.1:5173`).
 - **New modules**:
   - `backend/app/prompts.py` — system instructions and checklist-aware extraction prompt builder
-  - `backend/app/gemini_client.py` — `GeminiAnalyzer` wrapper with structured JSON parsing and safe error handling
+  - `backend/app/gemini_client.py` — `GeminiAnalyzer` wrapper with OpenAPI-subset `GEMINI_EXTRACTION_SCHEMA`, structured JSON parsing, and sanitized error classification
+  - `backend/app/alternative_ai_client.py` — optional OpenAI-compatible fallback provider client
+  - `backend/app/fallback_extractor.py` — conservative deterministic quote-only extractor when AI is unavailable
   - `backend/app/rate_limit.py` — lightweight sliding-window IP rate limiter (`15` requests/minute by default)
-  - `backend/tests/test_analyze_api.py` — mocked API tests covering success, fabricated quotes, invalid JSON, missing API key, API errors/timeouts, empty/oversized inputs, rate limiting, and log privacy
+  - `backend/tests/test_analyze_api.py` & `backend/tests/test_fallback_and_region.py` — mocked API & fallback tests covering success, fabricated quotes, invalid JSON, missing API key, regional `400 FAILED_PRECONDITION`, alternative AI, rule-based fallback, and log privacy
+
+## Deployment Guide (Vercel + Render)
+
+### 1. Backend on Render (Python + FastAPI)
+- **Important Region Requirement**: Google's Gemini Developer API returns `400 FAILED_PRECONDITION: User location is not supported for the API use` when hosted in unsupported regions (such as certain EU regions on the free tier). Create your Render Web Service in **Oregon (US West)** or **Ohio (US East)**.
+- **Root Directory**: `backend`
+- **Build Command**: `pip install -r requirements.txt`
+- **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Environment Variables**:
+  - `GEMINI_API_KEY` = your Gemini API key (without surrounding quotes)
+  - `GEMINI_MODEL` = `gemini-3.6-flash`
+  - `ALLOWED_ORIGINS` = `https://your-vercel-app.vercel.app,http://localhost:5173`
+  - *(Optional)* `ALT_AI_API_KEY`, `ALT_AI_BASE_URL`, `ALT_AI_MODEL` if you want an automatic alternative AI provider fallback.
+
+### 2. Frontend on Vercel (React + TypeScript + Vite)
+- **Root Directory**: `frontend`
+- **Build Command**: `npm run build`
+- **Output Directory**: `dist`
+- **Environment Variables**:
+  - `VITE_API_BASE_URL` = `https://your-render-backend.onrender.com` (no trailing slash)
 
 ## GitHub & Secret-Safety Workflow
 

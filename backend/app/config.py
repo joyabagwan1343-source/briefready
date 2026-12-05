@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.6-flash"
     gemini_timeout_seconds: int = 30
+    alt_ai_api_key: str = ""
+    alt_ai_base_url: str = "https://api.groq.com/openai/v1"
+    alt_ai_model: str = "llama-3.3-70b-versatile"
+    alt_ai_timeout_seconds: int = 30
     rate_limit_requests: int = 15
     rate_limit_window_seconds: int = 60
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

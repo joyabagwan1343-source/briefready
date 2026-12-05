@@ -9,30 +9,64 @@ export const API_BASE_URL =
 
 export class ApiClientError extends Error {
   status: number;
+  errorCode?: string;
+  fallbackAvailable: boolean;
 
-  constructor(message: string, status = 0) {
+  constructor(
+    message: string,
+    status = 0,
+    errorCode?: string,
+    fallbackAvailable = false
+  ) {
     super(message);
     this.name = "ApiClientError";
     this.status = status;
+    this.errorCode = errorCode;
+    this.fallbackAvailable = fallbackAvailable;
   }
 }
 
-async function parseErrorDetail(response: Response): Promise<string> {
+interface ParsedErrorInfo {
+  detail: string;
+  errorCode?: string;
+  fallbackAvailable: boolean;
+}
+
+async function parseErrorInfo(response: Response): Promise<ParsedErrorInfo> {
   try {
-    const data = (await response.json()) as { detail?: unknown };
-    if (typeof data.detail === "string" && data.detail.trim()) {
-      return data.detail;
-    }
+    const data = (await response.json()) as {
+      detail?: unknown;
+      error_code?: unknown;
+      fallback_available?: unknown;
+    };
+    const detail =
+      typeof data.detail === "string" && data.detail.trim()
+        ? data.detail
+        : `Request failed (${response.status} ${response.statusText}).`;
+    return {
+      detail,
+      errorCode:
+        typeof data.error_code === "string" ? data.error_code : undefined,
+      fallbackAvailable: data.fallback_available === true,
+    };
   } catch {
-    // Fallback to HTTP status text if body is not JSON.
+    return {
+      detail: `Request failed (${response.status} ${response.statusText}).`,
+      fallbackAvailable: false,
+    };
   }
-  return `Request failed (${response.status} ${response.statusText}).`;
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
   const response = await fetch(`${API_BASE_URL}/api/health`);
   if (!response.ok) {
-    throw new ApiClientError(await parseErrorDetail(response), response.status);
+    const info = await parseErrorInfo(response);
+    throw new ApiClientError(
+      info.detail,
+      response.status,
+      info.errorCode,
+      info.fallbackAvailable
+    );
   }
   return (await response.json()) as HealthResponse;
 }
@@ -55,9 +89,12 @@ export async function analyzeClientRequest(
     });
 
     if (!response.ok) {
+      const info = await parseErrorInfo(response);
       throw new ApiClientError(
-        await parseErrorDetail(response),
-        response.status
+        info.detail,
+        response.status,
+        info.errorCode,
+        info.fallbackAvailable
       );
     }
 

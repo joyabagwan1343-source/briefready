@@ -25,5 +25,9 @@ class GeminiUpstreamError(BriefReadyError):
     """Raised when the Gemini API call fails or times out."""
 
 
+class GeminiRegionUnsupportedError(GeminiUpstreamError):
+    """Raised when Gemini rejects the server region (400 FAILED_PRECONDITION)."""
+
+
 class MalformedModelResponseError(BriefReadyError):
     """Raised when Gemini returns empty, non-JSON, or schema-invalid output."""
