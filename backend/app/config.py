@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     """Runtime settings for the BriefReady FastAPI backend."""
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.6-flash"
     gemini_timeout_seconds: int = 30
     rate_limit_requests: int = 15
     rate_limit_window_seconds: int = 60

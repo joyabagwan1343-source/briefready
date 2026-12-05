@@ -11,7 +11,7 @@ import pytest
 
 from app.config import Settings, get_settings
 from app.constants import MAX_CLIENT_MESSAGE_LENGTH
-from app.gemini_client import GeminiAnalyzer
+from app.gemini_client import GEMINI_EXTRACTION_SCHEMA, GeminiAnalyzer
 from app.main import app, get_gemini_analyzer
 from app.rate_limit import InMemoryRateLimiter
 
@@ -51,7 +51,7 @@ def reset_overrides_and_rate_limiter() -> Any:
 def _override_analyzer(fake_client: FakeGenAIClient, api_key: str = "dummy-test-key") -> None:
     app.dependency_overrides[get_gemini_analyzer] = lambda: GeminiAnalyzer(
         api_key=api_key,
-        model="gemini-3.8-flash",
+        model="gemini-3.6-flash",
         timeout_seconds=30,
         client=fake_client,
     )
@@ -395,3 +395,109 @@ def test_analyze_does_not_log_api_key_or_sensitive_client_message(
     assert secret_key not in all_logs
     assert "99 Secret Street" not in all_logs
     assert "Project Apollo" not in all_logs
+
+
+def test_gemini_extraction_schema_avoids_unsupported_constructs() -> None:
+    """Ensure GEMINI_EXTRACTION_SCHEMA uses flat OpenAPI-subset nodes without defaults/minLength."""
+    dumped = GEMINI_EXTRACTION_SCHEMA.model_dump(exclude_none=True)
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, dict):
+            assert "default" not in node
+            assert "min_length" not in node
+            assert "minLength" not in node
+            assert "any_of" not in node
+            assert "anyOf" not in node
+            assert "$defs" not in node
+            assert "$ref" not in node
+            for value in node.values():
+                _walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    _walk(dumped)
+    props = dumped["properties"]
+    assert set(props.keys()) == {"project_type", "decisions", "deliverables", "questions"}
+
+
+def test_analyze_passes_simplified_schema_and_normalizes_quoted_api_key() -> None:
+    """Analyzer strips surrounding quotes from GEMINI_API_KEY and sends GEMINI_EXTRACTION_SCHEMA."""
+    analyzer = GeminiAnalyzer(
+        api_key=' "AQ.FakeQuotedKey123456" ',
+        model="gemini-3.6-flash",
+        client=FakeGenAIClient(
+            response_text=json.dumps(
+                {
+                    "project_type": "website",
+                    "decisions": [],
+                    "deliverables": [],
+                    "questions": [],
+                }
+            )
+        ),
+    )
+    assert analyzer.api_key == "AQ.FakeQuotedKey123456"
+
+    fake_client = analyzer._get_client()
+    analyzer.extract_analysis("Need a website.", "website")
+    config_sent = fake_client.models.calls[0]["config"]
+    assert config_sent.response_schema == GEMINI_EXTRACTION_SCHEMA
+
+
+def test_analyze_handles_gemini_400_and_redacts_tokens_in_logs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """HTTP 400 from Gemini maps to HTTP 502 with safe detail and sanitized logging."""
+    error_400 = genai_errors.APIError(
+        code=400,
+        response_json={
+            "error": {
+                "code": 400,
+                "status": "INVALID_ARGUMENT",
+                "message": "Invalid API key AQ.ShouldNeverAppearInLogs12345 passed.",
+            }
+        },
+    )
+    _override_analyzer(FakeGenAIClient(error=error_400))
+
+    with caplog.at_level(logging.WARNING):
+        with TestClient(app) as http_client:
+            response = http_client.post(
+                "/api/analyze",
+                json={
+                    "client_message": "Build a website for our dental clinic.",
+                    "project_type": "website",
+                },
+            )
+
+    assert response.status_code == 502
+    assert "GEMINI_API_KEY" in response.json()["detail"]
+    all_logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "code=400" in all_logs
+    assert "AQ.ShouldNeverAppearInLogs12345" not in all_logs
+    assert "[REDACTED]" in all_logs
+
+    schema_400 = genai_errors.APIError(
+        code=400,
+        response_json={
+            "error": {
+                "code": 400,
+                "status": "INVALID_ARGUMENT",
+                "message": "Invalid JSON payload received.",
+            }
+        },
+    )
+    _override_analyzer(FakeGenAIClient(error=schema_400))
+
+    with TestClient(app) as http_client:
+        res_schema = http_client.post(
+            "/api/analyze",
+            json={
+                "client_message": "Build a website for our dental clinic.",
+                "project_type": "website",
+            },
+        )
+
+    assert res_schema.status_code == 502
+    assert "HTTP 400" in res_schema.json()["detail"]
